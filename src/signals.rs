@@ -8,11 +8,23 @@ use std::sync::atomic::{AtomicI32, Ordering};
 static WRITE_FD: AtomicI32 = AtomicI32::new(-1);
 
 extern "C" fn on_signal(sig: libc::c_int) {
-    let fd = WRITE_FD.load(Ordering::Relaxed);
-    if fd >= 0 {
+    notify(WRITE_FD.load(Ordering::Relaxed), sig);
+}
+
+/// Writes the signal number to `fd`, leaving `errno` as the interrupted code had it:
+/// a failed write here (full pipe) must not change the outcome of a call it interrupted.
+fn notify(fd: libc::c_int, sig: libc::c_int) {
+    if fd < 0 {
+        return;
+    }
+    // SAFETY: __errno_location returns this thread's errno; reading and writing it and
+    // write(2) are async-signal-safe. A full pipe just drops the byte.
+    unsafe {
+        let errno = libc::__errno_location();
+        let saved = *errno;
         let b = sig as u8;
-        // SAFETY: write(2) is async-signal-safe; a full pipe just drops the byte.
-        unsafe { libc::write(fd, &b as *const u8 as *const libc::c_void, 1) };
+        libc::write(fd, &b as *const u8 as *const libc::c_void, 1);
+        *errno = saved;
     }
 }
 
@@ -78,5 +90,33 @@ pub fn name(sig: libc::c_int) -> &'static str {
         libc::SIGHUP => "SIGHUP",
         libc::SIGQUIT => "SIGQUIT",
         _ => "signal",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notify_keeps_errno_even_when_the_pipe_is_full() {
+        let (read, write) = pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK).unwrap();
+        let fd = write.as_raw_fd();
+        // Fill the pipe so the next write fails with EAGAIN.
+        while rustix::io::write(&write, &[0u8; 4096]).is_ok() {}
+        // SAFETY: this thread's errno.
+        unsafe { *libc::__errno_location() = libc::EINTR };
+        notify(fd, libc::SIGWINCH);
+        // SAFETY: as above.
+        assert_eq!(unsafe { *libc::__errno_location() }, libc::EINTR);
+        drop(read);
+    }
+
+    #[test]
+    fn notify_delivers_the_signal_number() {
+        let (read, write) = pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK).unwrap();
+        notify(write.as_raw_fd(), libc::SIGINT);
+        let mut buf = [0u8; 4];
+        assert_eq!(rustix::io::read(&read, &mut buf).unwrap(), 1);
+        assert_eq!(buf[0] as libc::c_int, libc::SIGINT);
     }
 }
