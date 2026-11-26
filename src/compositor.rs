@@ -229,6 +229,26 @@ fn check_user_config(path: &Path) -> Result<PathBuf, CompositorError> {
     Ok(real)
 }
 
+/// Punches a hole over all but the newest `keep` bytes once more than `cap` bytes are
+/// allocated. The size and the writers' offsets stay as they are (sway's fd is not
+/// O_APPEND, so truncating would make it write at its old offset), and reads of the
+/// hole return zeros. Returns whether anything was released.
+fn trim_log_file(f: &File, cap: u64, keep: u64) -> io::Result<bool> {
+    use rustix::fs::FallocateFlags;
+    use std::os::unix::fs::MetadataExt;
+    let m = f.metadata()?;
+    if m.blocks() * 512 <= cap {
+        return Ok(false);
+    }
+    // Whole pages, so the range is really freed rather than zeroed.
+    let end = m.len().saturating_sub(keep) & !4095;
+    if end == 0 {
+        return Ok(false);
+    }
+    rustix::fs::fallocate(f, FallocateFlags::PUNCH_HOLE | FallocateFlags::KEEP_SIZE, 0, end)?;
+    Ok(true)
+}
+
 /// sway's config errors ("Error on line N '...': reason (file)") from its log.
 fn config_errors(log: &str) -> Vec<String> {
     log.lines()
@@ -245,9 +265,17 @@ pub struct Compositor {
     /// `None`: no app, the session lasts as long as the compositor.
     app: Option<String>,
     started: Instant,
+    /// Write handle of the default log, for [`Compositor::trim_log`]; `None` for
+    /// `--compositor-log` (the user wants all of it) or once trimming failed.
+    log_trim: Option<File>,
 }
 
 const APP_STATUS_FILE: &str = "app.status";
+/// Allocated size above which the default log's old output is released. The runtime
+/// dir is usually tmpfs, so the log otherwise grows in RAM for the whole session.
+const LOG_CAP: u64 = 8 << 20;
+/// Newest output kept; far more than [`Compositor::log_tail`] reads.
+const LOG_KEEP: u64 = 1 << 20;
 /// In the runtime dir; see [`Compositor::spawn`] for why sway includes this link.
 const USER_CONFIG_LINK: &str = "user.conf";
 const EXIT_LOG_LINES: usize = 10;
@@ -353,6 +381,7 @@ impl Compositor {
             kind,
             app,
             started: Instant::now(),
+            log_trim: None,
         };
         let launch = this.runtime_dir.join("launch.sh");
         if !command.is_empty() {
@@ -380,6 +409,9 @@ impl Compositor {
             None => None,
         };
         let log_file = File::create(&this.log_path)?;
+        if log.is_none() {
+            this.log_trim = Some(log_file.try_clone()?);
+        }
         let mut cmd = Command::new(program);
         match kind {
             Kind::Sway => {
@@ -471,6 +503,19 @@ impl Compositor {
             let _ = f.take(256 * 1024).read_to_end(&mut raw);
         }
         config_errors(&String::from_utf8_lossy(&raw))
+    }
+
+    /// Releases the old part of the default log once it is large (call periodically).
+    pub fn trim_log(&mut self) {
+        let Some(f) = &self.log_trim else { return };
+        match trim_log_file(f, LOG_CAP, LOG_KEEP) {
+            Ok(true) => crate::log_debug!("released old compositor log output"),
+            Ok(false) => {}
+            Err(e) => {
+                crate::log_warn!("compositor log: cannot release old output ({e}); it keeps growing");
+                self.log_trim = None;
+            }
+        }
     }
 
     pub fn log_tail(&self, lines: usize) -> String {
@@ -882,5 +927,39 @@ mod tests {
         assert!(err.to_string().contains("/nonexistent/sway"));
         assert_eq!(fs::read_dir(&base).unwrap().count(), 0, "runtime dir removed on failure");
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn large_log_keeps_only_its_tail_allocated() {
+        use std::io::Write;
+        use std::os::unix::fs::MetadataExt;
+        let dir = temp_dir("logtrim");
+        let path = dir.join("compositor.log");
+        let mut f = File::create(&path).unwrap();
+        let chunk = b"some app output that keeps coming\n".repeat(32 << 10);
+        for _ in 0..3 {
+            f.write_all(&chunk).unwrap();
+        }
+        f.write_all(b"last line\n").unwrap();
+        let len = f.metadata().unwrap().len();
+        assert!(!trim_log_file(&f, 4 << 20, 256 << 10).unwrap(), "below the cap");
+        assert!(trim_log_file(&f, 1 << 20, 256 << 10).unwrap());
+        let m = f.metadata().unwrap();
+        assert_eq!(m.len(), len, "size kept, so writers' offsets stay valid");
+        assert!(m.blocks() * 512 <= (256 << 10) + (64 << 10), "allocated {} bytes", m.blocks() * 512);
+        // Later output lands after the hole and the tail still reads normally.
+        f.write_all(b"after trim\n").unwrap();
+        let c = Compositor {
+            child: None,
+            runtime_dir: dir.clone(),
+            log_path: path,
+            kind: Kind::Sway,
+            app: None,
+            started: Instant::now(),
+            log_trim: None,
+        };
+        assert_eq!(c.log_tail(2), "last line\nafter trim");
+        drop(c);
+        assert!(!dir.exists());
     }
 }

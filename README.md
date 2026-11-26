@@ -201,7 +201,7 @@ termway --quit-key ctrl-] --x11 -- openbox-session     # ほかの X11 のウィ
 | `--cell-size WxH` | | セルサイズの検出を飛ばす |
 | `--skip-graphics-check` | | Kitty graphics の対応確認（`a=q`）を飛ばす |
 | `--log FILE` / `--stats FILE` | | ログ / 秒ごとの統計（JSON Lines） |
-| `--compositor-log FILE` | | コンポジターの標準出力と標準エラー |
+| `--compositor-log FILE` | | コンポジターの標準出力と標準エラー（既定では終了時に消え、古い部分は 8MiB を超えると捨てる） |
 | `-v` | | DEBUG のログも出す（`--log` と一緒に使う） |
 | `--dump-frame FILE` | | 終了時に、最後に取得したフレームを PPM で保存 |
 

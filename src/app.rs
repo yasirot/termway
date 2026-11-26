@@ -630,6 +630,9 @@ impl App {
                 live_ephemerals: self.renderer.live_ephemerals(),
             };
             self.stats.tick(now, &extra)?;
+            if let Some(c) = &mut self.compositor {
+                c.trim_log();
+            }
             if self.opts.status_line {
                 self.draw_status();
                 self.flush_vt()?;
