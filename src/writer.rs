@@ -134,7 +134,12 @@ impl Writer {
     /// Stops the thread after it finished the buffer in progress; buffers not started are
     /// dropped. Waits while the terminal keeps reading, up to [`FINISH_CAP`]. Returns
     /// false if the terminal stopped reading for `stall`, in which case the thread is leaked.
+    /// Later calls return the first result without waiting again: once the restore was
+    /// given up, waiting longer (up to [`FINISH_CAP`]) cannot bring it back.
     pub fn finish(&mut self, stall: Duration) -> bool {
+        if self.tx.is_none() {
+            return self.handle.is_none();
+        }
         self.cancel.store(true, Ordering::Relaxed);
         let drained = self.drain(stall, FINISH_CAP).unwrap_or(false);
         self.tx = None;
@@ -211,5 +216,29 @@ mod tests {
         let r = wr.drain(Duration::from_secs(2), Duration::from_secs(5));
         assert!(r.is_err(), "EPIPE must be reported: {r:?}");
         assert!(wr.send(b"y".to_vec()).is_err());
+    }
+
+    /// A terminal that stopped reading: the first finish gives up after the stall, the
+    /// second (from Drop) must not wait again.
+    #[test]
+    fn finish_on_a_stalled_terminal_waits_once() {
+        let (r, w) = rustix::pipe::pipe().unwrap();
+        // SAFETY: `w` outlives the writer, which is dropped before it.
+        let wfd: BorrowedFd<'static> = unsafe { BorrowedFd::borrow_raw(std::os::fd::AsRawFd::as_raw_fd(&w)) };
+        let mut wr = Writer::spawn(wfd).unwrap();
+        // Larger than a pipe buffer, so the write blocks with nobody reading.
+        wr.send(vec![0u8; 4 << 20]).unwrap();
+        // Wait until the thread is mid-write; otherwise finish's cancel makes it skip the buffer.
+        assert_eq!(rustix::io::read(&r, &mut [0u8; 1]).unwrap(), 1);
+        assert!(!wr.finish(Duration::from_millis(200)));
+        let t = Instant::now();
+        assert!(!wr.finish(Duration::from_secs(5)));
+        assert!(t.elapsed() < Duration::from_millis(100), "second finish waited {:?}", t.elapsed());
+        // EPIPE ends the blocked write; join before closing `w`, whose fd number the
+        // thread still uses.
+        drop(r);
+        wr.handle.take().expect("leaked, not joined").join().unwrap();
+        drop(wr);
+        drop(w);
     }
 }
