@@ -64,10 +64,19 @@ pub fn init(path: Option<&Path>, stderr_is_tty: bool, verbose: bool) -> io::Resu
         None if stderr_is_tty => Sink::Buffer(Vec::new()),
         None => Sink::Stderr,
     };
-    let min = if verbose { Level::Debug } else { Level::Info };
+    // Debug lines from every frame would push the informational ones out of the buffer,
+    // and the terminal is no place to print them anyway.
+    let buffered = matches!(sink, Sink::Buffer(_));
+    let min = if verbose && !buffered { Level::Debug } else { Level::Info };
     *LOGGER.lock().unwrap_or_else(|e| e.into_inner()) = Some(Logger { sink, min, start: Instant::now() });
     if log::set_logger(&FACADE).is_ok() {
         log::set_max_level(log::LevelFilter::Info);
+    }
+    if verbose && buffered {
+        log(
+            Level::Warn,
+            format_args!("--verbose needs --log FILE while stderr is the terminal; debug messages are off"),
+        );
     }
     Ok(())
 }
@@ -111,18 +120,18 @@ pub fn log(level: Level, msg: std::fmt::Arguments) {
             let _ = writeln!(f, "{line}");
         }
         Sink::Stderr => stderr_line(&line),
-        Sink::Buffer(v) => {
-            if v.len() >= BUFFER_LINES {
-                // Keep warnings and errors; drop the oldest informational line.
-                if let Some(i) = v.iter().position(|s| s.contains(" INFO ") || s.contains(" DEBUG ")) {
-                    v.remove(i);
-                } else {
-                    v.remove(0);
-                }
-            }
-            v.push(line);
-        }
+        Sink::Buffer(v) => push_bounded(v, line),
     }
+}
+
+/// Appends to the exit-time buffer; when full, drops the oldest informational line so
+/// warnings and errors survive.
+fn push_bounded(v: &mut Vec<String>, line: String) {
+    if v.len() >= BUFFER_LINES {
+        let i = v.iter().position(|s| s.contains(" INFO ")).unwrap_or(0);
+        v.remove(i);
+    }
+    v.push(line);
 }
 
 /// Prints buffered messages (call after the terminal is restored).
@@ -135,7 +144,7 @@ pub fn flush_buffered() {
             _ => return,
         }
     };
-    for line in lines.iter().filter(|l| !l.contains(" DEBUG ")) {
+    for line in &lines {
         stderr_line(line);
     }
 }
@@ -160,5 +169,16 @@ mod tests {
         assert!(InLogger::enter().is_none());
         log(Level::Error, format_args!("from a panic hook"));
         flush_buffered();
+    }
+
+    #[test]
+    fn full_buffer_drops_the_oldest_info_line_first() {
+        let mut v: Vec<String> = vec!["[0] WARN  early".into()];
+        v.extend((1..BUFFER_LINES).map(|i| format!("[{i}] INFO  line {i}")));
+        push_bounded(&mut v, "[x] ERROR last".into());
+        assert_eq!(v.len(), BUFFER_LINES);
+        assert_eq!(v[0], "[0] WARN  early");
+        assert!(!v.iter().any(|s| s.ends_with("line 1")), "oldest INFO line dropped");
+        assert_eq!(v.last().unwrap(), "[x] ERROR last");
     }
 }

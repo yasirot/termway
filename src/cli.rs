@@ -59,7 +59,7 @@ Options:
   --stats FILE            write per-second statistics as JSON lines
   --compositor-log FILE   compositor stdout/stderr (default: kept only until exit)
   --dump-frame FILE       write the last captured frame as PPM on exit
-  -v, --verbose           debug logging
+  -v, --verbose           debug logging (with --log, or when stderr is not the terminal)
   -h, --help              show this help
   -V, --version           show the version
 ";

@@ -202,6 +202,7 @@ termway --quit-key ctrl-] --x11 -- openbox-session     # ほかの X11 のウィ
 | `--skip-graphics-check` | | Kitty graphics の対応確認（`a=q`）を飛ばす |
 | `--log FILE` / `--stats FILE` | | ログ / 秒ごとの統計（JSON Lines） |
 | `--compositor-log FILE` | | コンポジターの標準出力と標準エラー |
+| `-v` | | DEBUG のログも出す（`--log` と一緒に使う） |
 | `--dump-frame FILE` | | 終了時に、最後に取得したフレームを PPM で保存 |
 
 すべてのオプションは `termway --help` で確認できます。
