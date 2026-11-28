@@ -232,7 +232,7 @@ termway --quit-key ctrl-] --x11 -- openbox-session     # ほかの X11 のウィ
 ## 開発
 
 ```sh
-cargo test                 # ユニットテスト 160 件（pty を使うテストも含む。コンポジターは不要）
+cargo test                 # ユニットテスト 165 件（pty を使うテストも含む。コンポジターは不要）
 scripts/e2e.sh             # 実際の sway と foot で、全 Phase・リサイズ・HiDPI・WezTerm モデル・ページスクロール・ポインタを重ねたままのスクロール・入れ子の sway・`--sway-config` のデスクトップ・`--x11` の i3・終了経路を検証（i3・xterm・Xwayland が必要）
 scripts/bench.sh           # 計測（4 Phase × シナリオ）→ target/bench/summary.md
 ```
