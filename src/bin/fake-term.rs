@@ -24,7 +24,7 @@ Usage: fake-term [OPTIONS] -- TERMWAY [ARGS...]
        fake-term --compare A.ppm B.ppm [--rows-px N]
 
   --cols N --rows N --cell WxH     terminal geometry (default 282x60, 9x21)
-  --ioctl-pixels                   report pixel size in TIOCGWINSZ (default: 0 like distrobox)
+  --ioctl-pixels                   report pixel size in TIOCGWINSZ (default: 0, as under podman exec)
   --no-cell-reply --no-window-reply --no-da1 --no-graphics --no-version-reply --bad-cell-reply
   --emulate kitty|wezterm          image model and XTVERSION answer (default kitty: answers
                                    like Ghostty)

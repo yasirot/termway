@@ -132,7 +132,7 @@ if [[ -f $OUT/sway_config.frame.ppm ]]; then
 fi
 # An X11 window manager (i3) on rootful Xwayland. The X screen is sized in output
 # pixels on a HiDPI terminal and follows resizes; X clients without the session's
-# cookie are refused. Needs i3, xterm and Xwayland in the container.
+# cookie are refused. Needs i3, xterm and Xwayland.
 X11=$OUT/x11
 rm -rf "$X11"
 mkdir -p "$X11"

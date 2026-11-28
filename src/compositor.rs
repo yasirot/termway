@@ -48,7 +48,7 @@ impl std::fmt::Display for CompositorError {
         match self {
             Self::NoRuntimeDir => write!(f, "XDG_RUNTIME_DIR is not set"),
             Self::Spawn { binary, err } => {
-                write!(f, "cannot start {binary}: {err} (is it installed in this container?)")
+                write!(f, "cannot start {binary}: {err} (is it installed?)")
             }
             Self::Io(e) => write!(f, "compositor setup failed: {e}"),
             Self::Exited { status, log_tail } => {
