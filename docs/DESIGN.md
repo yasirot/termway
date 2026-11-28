@@ -61,7 +61,7 @@ i3 などの X11 のウィンドウマネージャーのために、termway の 
 | 認証 | `-auth` を付けないと、同じサーバーのほかのユーザーも接続できる。runtime dir に MIT-MAGIC-COOKIE-1 の cookie（FamilyWild、どの表示番号にも合う）を作り、Xwayland の `-auth` とクライアントの `XAUTHORITY` の両方に使う。cookie なしのクライアントは `Authorization required` で拒否された | 採用 |
 | アプリの環境 | sway が設定した `I3SOCK` が残っていると、i3 は sway の IPC ソケットを自分のものとして作ろうとして起動できない。`WAYLAND_DISPLAY` が残っていると、foot などは X の画面ではなく外側の sway に開く。`WAYLAND_DISPLAY`・`SWAYSOCK`・`I3SOCK` を外し、`XDG_SESSION_TYPE=x11` にする | 採用 |
 | termway の XKB キーマップ | LED（indicator）の定義がないと、i3 が起動時に送る `XkbGetIndicatorMap` の処理で Xwayland が segfault した。キーマップに Caps Lock・Num Lock・Scroll Lock の LED を足した（11 節） | 修正 |
-| rootless の Xwayland（sway の `xwayland enable`） | distrobox（rootless の podman）の中では起動しない。コンテナの中から見るとホストの `/tmp/.X11-unix` の持ち主が `nobody` で、wlroots が `/tmp/.X11-unix not owned by root or us` で断る。rootful の Xwayland は警告（`Owner of /tmp/.X11-unix should be set to root`）を出すだけで動く | 既知の制約 |
+| rootless の Xwayland（sway の `xwayland enable`） | rootless の podman のコンテナの中では起動しない。コンテナの中から見るとホストの `/tmp/.X11-unix` の持ち主が `nobody` で、wlroots が `/tmp/.X11-unix not owned by root or us` で断る。rootful の Xwayland は警告（`Owner of /tmp/.X11-unix should be set to root`）を出すだけで動く | 既知の制約 |
 
 - DPI は起動時のスケールから決めるので、途中でスケールが変わっても（別の DPI のモニターに移るなど）変わりません。X の画面の大きさは追従します。
 - X の画面は 1 つの Wayland のウィンドウなので、sway が 1 回余計に合成します。
@@ -244,7 +244,7 @@ macOS の Ghostty から「画像がところどころ欠け、そのうち落�
 - セルサイズの決め方（この優先順）:
   1. `--cell-size`
   2. `CSI 16 t` の応答（0 や不正な形式ならエラー）
-  3. TIOCGWINSZ のピクセル値（distrobox 経由では 0）
+  3. TIOCGWINSZ のピクセル値（podman exec 経由では 0）
   4. `CSI 14 t` ÷ グリッド
   5. どれも得られなければ「CSI 16 t に応答がない」エラー
 - ハンドシェイク中に打たれたキーは捨てます。

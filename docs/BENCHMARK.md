@@ -9,10 +9,10 @@
 | 項目 | 値 |
 |---|---|
 | サーバー | Bluefin 44（Silverblue）、Intel Xeon E5-2640 v3 @ 2.60GHz、GPU 不使用 |
-| 実行環境 | distrobox の Ubuntu 24.04 コンテナ |
+| 実行環境 | Ubuntu 24.04 のコンテナ（rootless の podman） |
 | コンポジター | sway 1.9（wlroots 0.17.1）、`WLR_BACKENDS=headless WLR_RENDERER=pixman` |
 | アプリ | foot 1.16.2（DejaVu Sans Mono） |
-| 端末の想定 | 282 列 × 60 行、セル 9×21px（出力 2538×1260px）、TIOCGWINSZ のピクセル値は 0（distrobox と同じ） |
+| 端末の想定 | 282 列 × 60 行、セル 9×21px（出力 2538×1260px）、TIOCGWINSZ のピクセル値は 0（podman exec 経由と同じ） |
 | termway | release ビルド、既定値（`--max-fps 30`、タイル 1×1 セル、`--zlib-level 6`、`--tile-zlib-level 1`） |
 | 計測時間 | 起動後 2 秒を除いた 10 秒間 |
 
