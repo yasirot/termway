@@ -5,7 +5,7 @@ SSH 先の Linux で動く Wayland GUI アプリを、手元の端末の中に�
 ヘッドレスの sway を起動し、wlr-screencopy で **変化した部分（damage）だけ** を取り出します。それをセル単位のタイルにして、**送信済みのタイルは再送せず配置命令だけ** を出し、**動いている間は半解像度** で送ります。**スクロールは、送信済みの画像をずらして表示し、新しく見えた帯だけ** を送ります。これにより、毎フレーム全画面を無圧縮で送る方式（Term.Everything）に比べて、転送量を桁違いに減らします。
 
 ```
- Ghostty ──ssh──> distrobox (Ubuntu) ─┬─ termway ── stdout: Kitty graphics ──> Ghostty
+ Ghostty ──ssh──> Linux (SSH server) ─┬─ termway ── stdout: Kitty graphics ──> Ghostty
                                        │     ▲ stdin: キー / SGR マウス
                                        │     │ wlr-screencopy (damage)   仮想キーボード / ポインタ
                                        └─ sway (headless, pixman) ── foot などの Wayland アプリ
@@ -39,46 +39,57 @@ less で 1 行ずつ、毎秒 30 行スクロールする「(d) ページスク�
 
 ## 必要なもの
 
-- サーバー: Linux と distrobox（Bluefin で確認）。GPU は不要（pixman でソフトウェア描画）
-- コンテナ内: sway（1.9 と 1.11 で確認。`zwlr_screencopy_manager_v1` v2 以上と `zwlr_output_manager_v1` が必要）、表示したい Wayland アプリ（例: foot）、Rust 1.82 以降。`--x11` を使うときは Xwayland（24.1 で確認）と、X11 のウィンドウマネージャー（例: i3）
+- サーバー: Linux。GPU と画面は不要（ヘッドレスの sway が pixman でソフトウェア描画する）。環境変数 `XDG_RUNTIME_DIR` が必要（systemd を使うディストリビューションなら、SSH でログインすると通常は設定される）
+- サーバーに入れるもの: sway（1.9 と 1.11 で確認。`zwlr_screencopy_manager_v1` v2 以上と `zwlr_output_manager_v1` が必要）、表示したい Wayland アプリ（例: foot）、Rust 1.82 以降、C のリンカー（gcc など）。`--x11` を使うときは Xwayland（24.1 で確認）と、X11 のウィンドウマネージャー（例: i3）
 - クライアント: Kitty Graphics Protocol に対応した端末（Ghostty を想定。Sixel は不要）
 
-## セットアップ（Bluefin + distrobox の Ubuntu）
+## セットアップ
 
-ホスト（Bluefin）にはパッケージを追加しません。すべてコンテナ内に入れます。
+サーバーに sway と表示したいアプリ（foot など）、ビルドに必要なものを入れて、termway をビルドします。動作は、distrobox のコンテナの中の Ubuntu 24.04（sway 1.9）と Ubuntu 26.04（sway 1.11、Xwayland 24.1）で確認しています（[distrobox で使う場合](#distrobox-で使う場合)）。
 
 ```sh
-# 1. Ubuntu コンテナを作る（既にあれば不要）
-distrobox create --name termway --image docker.io/library/ubuntu:24.04
-distrobox enter termway
-
-# 2. コンテナ内: コンポジターとアプリ、ビルドに必要なもの
+# 1. sway とアプリ、ビルドに必要なもの（Debian / Ubuntu の例）
 sudo apt update
 sudo apt install --no-install-recommends sway foot wayland-utils build-essential curl ca-certificates
 
-# 3. Rust（Ubuntu 24.04 の apt 版は古いので rustup を使う）
+# 2. Rust（Ubuntu 24.04 の apt 版は 1.82 より古いので、rustup で入れる）
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 . "$HOME/.cargo/env"
 
-# 4. ビルド（libwayland-dev は不要。pure Rust の wayland-client を使う）
+# 3. ビルド（libwayland-dev は不要。pure Rust の wayland-client を使う）
 cd /path/to/termway
 cargo build --release
 ./target/release/termway --version
 ```
 
-ホストの Rust でビルドしたバイナリは、ホストの glibc にリンクされてコンテナ内で動かないことがあります。**コンテナ内でビルドしてください。**
+Fedora では `sudo dnf install sway foot wayland-utils gcc rust cargo` で揃います。現在の Fedora の Rust は 1.82 より新しいので、rustup は要りません。ただし、確かめたのはパッケージ名だけで、Fedora での動作は確認していません。
 
-`wayland-info` は、プロトコルの対応状況を手で確かめるためのものです（任意）。
+`wayland-info`（wayland-utils パッケージ）は、プロトコルの対応状況を手で確かめるためのものです（任意）。
+
+### distrobox で使う場合
+
+Bluefin のように、ホストにパッケージを入れにくいディストリビューションでは、distrobox のコンテナの中にすべてを入れて使えます。termway の開発と計測も、この構成（Bluefin のホストと distrobox の Ubuntu コンテナ）で行っています。
+
+```sh
+distrobox create --name termway --image docker.io/library/ubuntu:24.04
+distrobox enter termway
+# ここから先は、コンテナの中で上のセットアップの手順を実行する
+```
+
+- **コンテナの中でビルドしてください。** ホストの Rust でビルドしたバイナリは、ホストの glibc にリンクされるため、コンテナの中では動かないことがあります。
+- SSH からは、`distrobox enter` でコンテナに入って実行します: `ssh -t server 'distrobox enter termway -- /path/to/termway/target/release/termway'`
+- SSH が切れても、termway と sway とアプリは止まらずに残ります。distrobox を経由すると、SIGHUP も EOF も届かないためです（[docs/attach_detach.md](docs/attach_detach.md)）。
+- **sway のデスクトップで X のアプリを 1 つずつ動かす（rootless の Xwayland、設定の `xwayland enable`）ことはできません。** コンテナ（rootless の podman）の中から見ると、ホストの `/tmp/.X11-unix` の持ち主が `nobody` になり、wlroots がその場所での Xwayland の起動を断るためです（`/tmp/.X11-unix not owned by root or us`）。X のアプリは `--x11` で使ってください。
 
 ## 使い方
 
-Ghostty から SSH で接続し、コンテナ内で実行します（`-t` で tty を割り当てる）。
+Ghostty から SSH で接続して実行します（`-t` で tty を割り当てる）。
 
 ```sh
-ssh -t server 'distrobox enter termway -- /path/to/termway/target/release/termway'
+ssh -t server /path/to/termway/target/release/termway
 ```
 
-コンテナ内のシェルから実行する場合:
+サーバーのシェルから実行するときは、次のようにします。ここでは、`termway` を PATH の通った場所に置いたものとします（例: `install -Dm755 target/release/termway ~/.local/bin/termway`）。
 
 ```sh
 termway                          # foot を起動（既定、Phase 4）
@@ -148,7 +159,8 @@ exec foot
 `--x11` を付けると、コマンド（既定は `i3`）を X11 のセッションとして動かします。termway が起動する sway の中で、X の画面全体を 1 つのウィンドウとして表示する Xwayland（rootful）を起動し、その上でコマンドを実行します。
 
 ```sh
-sudo apt install xwayland i3 xterm      # コンテナ内で。i3 の中の端末には X11 のもの（xterm など）が必要
+sudo apt install xwayland i3 xterm      # Debian / Ubuntu の例。i3 の中の端末には X11 のもの（xterm など）が必要
+sudo dnf install xorg-x11-server-Xwayland i3 xterm     # Fedora の例
 termway --quit-key ctrl-] --x11                        # ~/.config/i3/config（なければ i3 の既定）で i3 を起動
 termway --quit-key ctrl-] --x11 -- i3 -c ~/i3-termway.conf
 termway --quit-key ctrl-] --x11 -- openbox-session     # ほかの X11 のウィンドウマネージャーやデスクトップ
@@ -213,14 +225,14 @@ termway --quit-key ctrl-] --x11 -- openbox-session     # ほかの X11 のウィ
 - **Ghostty では、画面上の画像の数に比例して描画が重くなります。** Ghostty（1.3.1 と 2026-09 時点の main）は、配置 1 つごとに GPU のバッファを作って描画命令を出します。termway は文字のあるセルごとにタイルを 1 つ置くので、文字の多い画面では配置が数千になります（190×50 セルの文章で約 1,600）。WezTerm は画像をまとめて描くので、この影響を受けません。対策は検討中です（[DESIGN.md](docs/DESIGN.md#19-技術的負債今後)）。
 - 端末側の画像メモリは推定値で管理しています（`--cache-mb`）。端末の上限（kitty と Ghostty の既定は 320MB）より十分小さくしてください。
 - SIGKILL で終了した場合は、端末を復元できません（コンポジターは PDEATHSIG で終了します）。
-- **distrobox（rootless の podman）の中では、sway のデスクトップで X のアプリを 1 つずつ動かす（rootless の Xwayland、設定の `xwayland enable`）ことはできません。** コンテナの中から見ると、ホストの `/tmp/.X11-unix` の持ち主が `nobody` になり、wlroots がその場所での Xwayland の起動を断るためです（`/tmp/.X11-unix not owned by root or us`）。X のアプリは `--x11` で使ってください。
+- distrobox（rootless の podman）の中では、sway のデスクトップで X のアプリを 1 つずつ動かす（`xwayland enable`）ことはできません。詳しくは「[distrobox で使う場合](#distrobox-で使う場合)」を参照してください。
 - クリップボードの連携はありません。
 
 ## 開発
 
 ```sh
-cargo test                 # ユニットテスト 159 件（pty を使うテストも含む。コンポジターは不要）
-scripts/e2e.sh             # 実際の sway と foot で、全 Phase・リサイズ・HiDPI・WezTerm モデル・ページスクロール・ポインタを重ねたままのスクロール・入れ子の sway・`--sway-config` のデスクトップ・`--x11` の i3・終了経路を検証（コンテナに i3・xterm・Xwayland が必要）
+cargo test                 # ユニットテスト 160 件（pty を使うテストも含む。コンポジターは不要）
+scripts/e2e.sh             # 実際の sway と foot で、全 Phase・リサイズ・HiDPI・WezTerm モデル・ページスクロール・ポインタを重ねたままのスクロール・入れ子の sway・`--sway-config` のデスクトップ・`--x11` の i3・終了経路を検証（i3・xterm・Xwayland が必要）
 scripts/bench.sh           # 計測（4 Phase × シナリオ）→ target/bench/summary.md
 ```
 
