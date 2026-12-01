@@ -4,6 +4,8 @@ SSH 先の Linux で動く Wayland GUI アプリを、手元の端末の中に�
 
 ヘッドレスの sway を起動し、wlr-screencopy で **変化した部分（damage）だけ** を取り出します。それをセル単位のタイルにして、**送信済みのタイルは再送せず配置命令だけ** を出し、**動いている間は半解像度** で送ります。**スクロールは、送信済みの画像をずらして表示し、新しく見えた帯だけ** を送ります。これにより、毎フレーム全画面を無圧縮で送る方式（Term.Everything）に比べて、転送量を桁違いに減らします。
 
+私が必要に迫られて、Claude CodeとのVibeコーディングによって生み出されました.
+
 ```
  Ghostty ──ssh──> Linux (SSH server) ─┬─ termway ── stdout: Kitty graphics ──> Ghostty
                                        │     ▲ stdin: キー / SGR マウス
