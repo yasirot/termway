@@ -41,7 +41,7 @@ fps・タイル数・ヒット率・CPU 使用率は termway の `--stats` の�
 - 送信画像: 画像データの転送回数（フレーム・damage 矩形・半解像度画像・新規タイル）
 - ヒット率: タイルを描くときに、端末側のキャッシュ済み画像を再配置で済ませられた割合
 
-再現方法: `scripts/bench.sh`（[README](../README.md#計測) を参照）
+再現方法: `scripts/bench.sh`（[DEVELOPMENT.md](DEVELOPMENT.md#計測) を参照）
 
 ## Term.Everything との比較の前提
 
