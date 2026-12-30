@@ -124,6 +124,12 @@ pub fn place(out: &mut Vec<u8>, id: u32, p: &Placement) {
     out.extend_from_slice(b"\x1b\\");
 }
 
+/// Gives image `id` a virtual placement (`U=1`): nothing is drawn and positional deletes
+/// skip it, but the image counts as placed until it is deleted by id.
+pub fn anchor(out: &mut Vec<u8>, id: u32) {
+    let _ = write!(out, "\x1b_Ga=p,U=1,i={id},q=2\x1b\\");
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Delete {
     /// One placement; the image data stays cached in the terminal.

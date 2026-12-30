@@ -104,6 +104,8 @@ struct Terminal {
     writer: Option<Writer>,
     active: bool,
     compat: Compat,
+    /// Deletes that [`restore_sequence`] does not cover, sent before it.
+    cleanup: Vec<u8>,
 }
 
 /// Frees every image (hidden cached ones too) and undoes [`Terminal::setup`].
@@ -148,7 +150,8 @@ impl Terminal {
         if self.active {
             self.active = false;
             if drained {
-                result = term::write_all(self.out, &restore_sequence(self.compat));
+                self.cleanup.extend(restore_sequence(self.compat));
+                result = term::write_all(self.out, &self.cleanup);
                 if result.is_ok() {
                     // Reports still in flight would reach the shell as text.
                     self.raw.discard_input_until_da1(EXIT_DRAIN_TIMEOUT);
@@ -229,6 +232,7 @@ struct App {
     geom: Geometry,
     compat: Compat,
     large_png: bool,
+    anchor_tiles: bool,
     pixel_mouse: bool,
     full_next: bool,
     next_capture: Instant,
@@ -242,11 +246,12 @@ struct App {
     events: Vec<Event>,
 }
 
-fn render_config(o: &Options, compat: Compat, large_png: bool) -> RenderConfig {
+fn render_config(o: &Options, compat: Compat, large_png: bool, anchor_tiles: bool) -> RenderConfig {
     RenderConfig {
         phase: o.phase,
         compat,
         large_png,
+        anchor_tiles,
         cache_bytes: o.cache_mb << 20,
         zlib_level: o.zlib_level,
         tile_zlib_level: o.tile_zlib_level,
@@ -288,7 +293,8 @@ pub fn run(mut opts: Options) -> Result<(Exit, String), AppError> {
     }
     let signals = SignalPipe::install()?;
     let raw = RawMode::enter(stdin)?;
-    let mut terminal = Terminal { out: stdout, raw, writer: None, active: false, compat: Compat::Kitty };
+    let mut terminal =
+        Terminal { out: stdout, raw, writer: None, active: false, compat: Compat::Kitty, cleanup: Vec::new() };
     let caps = term::handshake(
         stdin,
         stdout,
@@ -311,6 +317,10 @@ pub fn run(mut opts: Options) -> Result<(Exit, String), AppError> {
         if large_png { "PNG" } else { "zlib" },
         if opts.large_png.is_some() { "--large-images" } else { "detected" }
     );
+    let anchor_tiles = compat == Compat::Kitty && render::frees_unplaced_images(caps.terminal_name.as_deref());
+    if anchor_tiles {
+        log_info!("kitty before 0.39: cached tiles get a virtual placement so that deletes keep them");
+    }
     if opts.compat.is_none() && caps.terminal_name.is_none() && opts.scroll_copy && opts.phase == Phase::Progressive {
         // kitty and Ghostty answer XTVERSION; silence often means WezTerm behind ssh.exe,
         // where re-placing the scroll pieces makes WezTerm duplicate them.
@@ -389,7 +399,7 @@ pub fn run(mut opts: Options) -> Result<(Exit, String), AppError> {
     let no_window_check = (compositor.is_some() && opts.command.is_empty()).then(|| now + NO_WINDOW_WARNING);
     let mut app = App {
         term: terminal,
-        renderer: Renderer::new(render_config(&opts, compat, large_png), grid),
+        renderer: Renderer::new(render_config(&opts, compat, large_png, anchor_tiles), grid),
         dirty: DirtyMap::new(grid.tiles_x(), grid.tiles_y()),
         frame_interval: Duration::from_secs(1) / opts.max_fps,
         wl,
@@ -404,6 +414,7 @@ pub fn run(mut opts: Options) -> Result<(Exit, String), AppError> {
         geom,
         compat,
         large_png,
+        anchor_tiles,
         pixel_mouse,
         full_next: true,
         next_capture: now,
@@ -426,6 +437,11 @@ pub fn run(mut opts: Options) -> Result<(Exit, String), AppError> {
         }
     }
     let summary = app.stats.summary();
+    if app.anchor_tiles {
+        let mut vt = Vt::new();
+        app.renderer.delete_all_images(&mut vt);
+        app.term.cleanup = vt.take();
+    }
     let restore = app.term.restore();
     drop(app);
     let exit = result?;
@@ -886,7 +902,7 @@ impl App {
         // Terminals may reflow or drop placements on resize: start from a clean slate.
         self.renderer.reset(&mut self.vt);
         let grid = TileGrid::new(geom.cells(), self.opts.tile.0, self.opts.tile.1);
-        self.renderer = Renderer::new(render_config(&self.opts, self.compat, self.large_png), grid);
+        self.renderer = Renderer::new(render_config(&self.opts, self.compat, self.large_png, self.anchor_tiles), grid);
         self.dirty = DirtyMap::new(grid.tiles_x(), grid.tiles_y());
         self.flush_vt()?;
         self.geom = geom;
@@ -941,8 +957,14 @@ mod tests {
         let (master, slave) = pty();
         // SAFETY: `slave` outlives every use of the borrowed fd in this test.
         let fd: BorrowedFd<'static> = unsafe { BorrowedFd::borrow_raw(slave.as_raw_fd()) };
-        let mut t =
-            Terminal { out: fd, raw: RawMode::enter(fd).unwrap(), writer: None, active: false, compat: Compat::Kitty };
+        let mut t = Terminal {
+            out: fd,
+            raw: RawMode::enter(fd).unwrap(),
+            writer: None,
+            active: false,
+            compat: Compat::Kitty,
+            cleanup: Vec::new(),
+        };
         t.setup(true, true).unwrap();
         t.writer().send(b"\x1b_Ga=T,f=24,s=1,v=1,i=5,q=2,C=1;AAAA\x1b\\".to_vec()).unwrap();
         assert!(!termios::tcgetattr(&slave).unwrap().local_modes.contains(LocalModes::ICANON));

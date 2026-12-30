@@ -603,7 +603,7 @@ mod tests {
     #[test]
     fn alt_with_a_sequence_introducer_is_flushed_as_alt() {
         let alt = Mods { alt: true, ..Mods::NONE };
-        for c in [b']', b'[', b'O', b'P', b'_', b'^'] {
+        for c in *b"][OP_^" {
             let mut p = Parser::new();
             let mut out = Vec::new();
             p.feed(&[0x1b, c], &mut out);

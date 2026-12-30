@@ -114,6 +114,11 @@ impl<K: Hash + Eq + Copy> Lru<K> {
         evicted
     }
 
+    /// The values of all entries, in no particular order.
+    pub fn values(&self) -> impl Iterator<Item = u32> + '_ {
+        self.map.values().map(|e| e.value)
+    }
+
     /// Removes everything, returning all values.
     pub fn drain(&mut self) -> Vec<u32> {
         self.order.clear();

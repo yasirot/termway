@@ -102,6 +102,15 @@ for emu in kitty wezterm; do
     "$BIN/termway" --stats "$OUT/$name.stats" --log "$OUT/$name.log" --dump-frame "$OUT/$name.frame.ppm"
   grep -q '"scroll_shifts":[1-9]' "$OUT/$name.stats" || { echo "$name: FAILED (no scroll-copy shifts)"; fail=1; }
 done
+# kitty before 0.39 frees every unplaced image on any d=I, which took the cached tiles.
+for phase in 3 4; do
+  name="kitty_old_phase${phase}"
+  check "$name" --emulate kitty-old --cols 96 --rows 24 --cell 20x42 --duration 7 --warmup 1 "${SCRIPT[@]}" -- \
+    "$BIN/termway" --phase "$phase" --log "$OUT/$name.log" --dump-frame "$OUT/$name.frame.ppm"
+  expect_log "$name" "kitty before 0.39"
+done
+check kitty_old_resize --emulate kitty-old --cols 96 --rows 24 --cell 20x42 --duration 7 --warmup 1 "${SCRIPT[@]}" \
+  --resize-at 3:80x20 -- "$BIN/termway" --log "$OUT/kitty_old_resize.log" --dump-frame "$OUT/kitty_old_resize.frame.ppm"
 # A terminal that does not say what it is (WezTerm behind ssh.exe, say) gets no scroll copy.
 check silent_terminal --no-version-reply --cols 96 --rows 24 --cell 20x42 --duration 5 --warmup 2 "${PAGE[@]}" -- \
   "$BIN/termway" --stats "$OUT/silent_terminal.stats" --log "$OUT/silent_terminal.log" --dump-frame "$OUT/silent_terminal.frame.ppm"
