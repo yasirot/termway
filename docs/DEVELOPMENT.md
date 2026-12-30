@@ -60,7 +60,7 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
-`.github/workflows/release.yml` が、x86_64 と aarch64 のそれぞれでテストとビルドを行い、バイナリとチェックサムを付けたリリースを公開します。タグと `Cargo.toml` の番号が違うと失敗します。
+`.github/workflows/release.yml` が、x86_64 と aarch64 のそれぞれでテストとビルドを行い、バイナリとチェックサムを付けたリリースを公開します。GitHub の画面でタグとリリースを作った場合は、そのリリースにバイナリを付けます。タグと `Cargo.toml` の番号が違うと失敗します。
 
 手元で同じ配布物を作るには、`scripts/package.sh` を使います（出力は `target/dist/`）。
 
