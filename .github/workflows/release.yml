@@ -1,5 +1,5 @@
 # Pushing a tag vX.Y.Z publishes a release with binaries. Branch pushes that touch the
-# packaging only build, so a broken release shows up before the tag.
+# code or the packaging only test and build, so breakage shows up before the tag.
 name: release
 
 on:
@@ -10,6 +10,7 @@ on:
       - .github/workflows/release.yml
       - scripts/package.sh
       - scripts/third_party_licenses.py
+      - src/**
       - Cargo.toml
       - Cargo.lock
 
