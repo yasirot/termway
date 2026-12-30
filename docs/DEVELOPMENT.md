@@ -51,6 +51,23 @@ OUT=target/bench/hidpi_off COLS=190 ROWS=45 CELL=20x42 PHASES=4 SCENARIOS="scrol
 - `scripts/analyze_stream.py` は、`fake-term --dump-output` で保存した出力を、コマンドの種類ごとに分類します。
 - `examples/zbench.rs` は、実フレームを使った zlib の圧縮レベルとバックエンドの比較です。
 
+## リリース
+
+`Cargo.toml` の `version` を上げて `Cargo.lock` に反映し、main に入れてから、同じ番号のタグを push します。
+
+```sh
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+`.github/workflows/release.yml` が、x86_64 と aarch64 のそれぞれでテストとビルドを行い、バイナリとチェックサムを付けたリリースを公開します。GitHub の画面でタグとリリースを作った場合は、そのリリースにバイナリを付けます。タグと `Cargo.toml` の番号が違うと失敗します。
+
+手元で同じ配布物を作るには、`scripts/package.sh` を使います（出力は `target/dist/`）。
+
+- **glibc 2.34 より新しいものを要求するバイナリは、`package.sh` がエラーにします。** リンカーに GNU ld を使うと、なくても動くはずの新しいシンボルまで必須になり、古いディストリビューションで起動しなくなるので、Rust に付属の LLD を使います。
+- **musl で静的リンクしない理由**: CPU 使用率が大きく上がるためです。282×60 セルの Phase 4 を 4 コアの VM で 5 秒ずつ 2 回測ると、ページスクロールで約 22% が約 71% に、`ls -R` の連続で約 42% が約 75% になりました（2026-12）。
+- 配布物には、リンクしているクレートのライセンス文（`THIRD-PARTY-LICENSES.txt`）も入れます。`scripts/third_party_licenses.py` が作ります。
+
 ## ソースの構成
 
 | ファイル | 役割 |

@@ -36,7 +36,7 @@ impl Writer {
         let cancel = Arc::new(AtomicBool::new(false));
         let (err, progress, cancelled) = (Arc::clone(&error), Arc::clone(&written), Arc::clone(&cancel));
         let handle = std::thread::Builder::new().name("termway-writer".into()).spawn(move || {
-            for buf in rx {
+            while let Ok(buf) = rx.recv() {
                 let mut r = Ok(());
                 if !cancelled.load(Ordering::Relaxed) {
                     for chunk in buf.chunks(WRITE_CHUNK) {
@@ -47,14 +47,15 @@ impl Writer {
                         progress.fetch_add(chunk.len() as u64, Ordering::Relaxed);
                     }
                 }
-                let failed = r.is_err();
                 if let Err(e) = r {
+                    // Close the queue before the error can be seen: a frame sent after it
+                    // would otherwise be accepted and lost.
+                    drop(rx);
                     *err.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
-                }
-                let _ = rustix::io::write(&done_w, &[1]);
-                if failed {
+                    let _ = rustix::io::write(&done_w, &[1]);
                     break;
                 }
+                let _ = rustix::io::write(&done_w, &[1]);
             }
             // Dropping done_w signals EOF to the main loop.
         })?;
@@ -216,6 +217,24 @@ mod tests {
         let r = wr.drain(Duration::from_secs(2), Duration::from_secs(5));
         assert!(r.is_err(), "EPIPE must be reported: {r:?}");
         assert!(wr.send(b"y".to_vec()).is_err());
+    }
+
+    /// Once the error is reported, a later frame must be refused, not queued and lost.
+    #[test]
+    fn nothing_is_accepted_after_an_error() {
+        let (r, w) = rustix::pipe::pipe().unwrap();
+        drop(r);
+        // SAFETY: as above.
+        let wfd: BorrowedFd<'static> = unsafe { BorrowedFd::borrow_raw(std::os::fd::AsRawFd::as_raw_fd(&w)) };
+        for i in 0..2000 {
+            let mut wr = Writer::spawn(wfd).unwrap();
+            wr.send(b"x".to_vec()).unwrap();
+            // Without waiting for the thread to end, which is what left a gap.
+            while wr.check().is_ok() {
+                std::hint::spin_loop();
+            }
+            assert!(wr.send(b"y".to_vec()).is_err(), "round {i}");
+        }
     }
 
     /// A terminal that stopped reading: the first finish gives up after the stall, the

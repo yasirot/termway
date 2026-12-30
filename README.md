@@ -36,7 +36,7 @@ sway をヘッドレス（画面なし）で起動し、wlr-screencopy で画面
 - 環境変数 `XDG_RUNTIME_DIR`（systemd を使うディストリビューションなら、SSH でログインすると通常は設定されます）
 - sway（1.9 と 1.11 で確認。`zwlr_screencopy_manager_v1` v2 以上と `zwlr_output_manager_v1` が必要）
 - 表示したい Wayland アプリ（例: foot）
-- ビルド用に、Rust 1.82 以降と C のリンカー（gcc など）
+- ソースからビルドする場合は、Rust 1.82 以降と C のリンカー（gcc など）
 - `--x11` を使う場合は、Xwayland 24.1 以降と X11 のウィンドウマネージャー（例: i3）。Ubuntu 24.04 の Xwayland は 23.2 なので使えません
 
 **クライアント**
@@ -45,25 +45,42 @@ sway をヘッドレス（画面なし）で起動し、wlr-screencopy で画面
 
 ## セットアップ
 
-サーバーで次を実行します。
+サーバーに sway と表示したいアプリを入れて、[Releases](https://github.com/yasirot/termway/releases) のビルド済みバイナリを置きます。
 
 ```sh
-# 1. sway とアプリ、ビルドに必要なもの（Debian / Ubuntu の例）
+# 1. sway とアプリ（Debian / Ubuntu の例）
 sudo apt update
-sudo apt install --no-install-recommends sway foot build-essential curl ca-certificates
+sudo apt install --no-install-recommends sway foot curl ca-certificates
+
+# 2. termway を PATH の通った場所に置く
+VERSION=v0.1.0
+NAME=termway-$VERSION-$(uname -m)-linux-gnu
+curl -fL "https://github.com/yasirot/termway/releases/download/$VERSION/$NAME.tar.gz" | tar -xz
+install -Dm755 "$NAME/termway" ~/.local/bin/termway
+```
+
+バイナリは x86_64 と aarch64 用で、glibc 2.34 以降（Ubuntu 22.04、Debian 12、Fedora 35 以降）で動きます。Alpine など musl のディストリビューションでは、ソースからビルドしてください。
+
+### ソースからビルドする
+
+```sh
+# 1. ビルドに必要なもの（libwayland-dev は不要）
+sudo apt install --no-install-recommends build-essential curl ca-certificates
 
 # 2. Rust（Ubuntu 24.04 の apt 版は 1.82 より古いので、rustup で入れる）
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 . "$HOME/.cargo/env"
 
-# 3. ビルドして、PATH の通った場所に置く（libwayland-dev は不要）
+# 3. ビルドして、PATH の通った場所に置く
 cd /path/to/termway
 cargo build --release
 install -Dm755 target/release/termway ~/.local/bin/termway
 ```
 
+### 補足
+
 - 動作は、distrobox のコンテナの中の Ubuntu 24.04（sway 1.9）と Ubuntu 26.04（sway 1.11、Xwayland 24.1）で確認しています。ホストにパッケージを入れにくい場合は、[distrobox で使う](docs/USAGE.md#distrobox-で使う)を参照してください。
-- Fedora では、1 と 2 の代わりに `sudo dnf install sway foot gcc rust cargo` で揃います。ただし、確かめたのはパッケージ名だけで、動作は確認していません。
+- Fedora では、sway とアプリは `sudo dnf install sway foot`、ビルドに必要なものは `sudo dnf install gcc rust cargo` で揃います。ただし、確かめたのはパッケージ名だけで、動作は確認していません。
 - プロトコルの対応状況を手で確かめたいときは、`wayland-info`（wayland-utils パッケージ）が使えます。
 
 ## 使い方
@@ -109,7 +126,7 @@ termway --quit-key ctrl-] --x11                                       # i3（X11
 | 文書 | 内容 |
 |---|---|
 | [docs/USAGE.md](docs/USAGE.md) | 使い方の詳細、オプションの一覧、既知の制約 |
-| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | テストと計測の方法、ソースの構成 |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | テストと計測の方法、リリースの手順、ソースの構成 |
 | [docs/DESIGN.md](docs/DESIGN.md) | 設計判断の記録、サーバーと手元のヘルパーに分ける構成（Phase 5）のメモ |
 | [docs/BENCHMARK.md](docs/BENCHMARK.md) | 計測の条件と結果 |
 | [docs/attach_detach.md](docs/attach_detach.md) | アタッチ／デタッチの実装計画（未実装） |
