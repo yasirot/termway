@@ -5,7 +5,7 @@
 
 use crate::{base64, png};
 use flate2::read::ZlibDecoder;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
 
 /// Requests from the program that a real terminal would answer.
@@ -114,10 +114,15 @@ pub struct SimTerm {
     /// Largest zlib-decoded image accepted, modelling Ghostty 1.3 (see [`crate::png`]):
     /// its inflater can crash on larger payloads, so they are flagged as errors.
     pub zlib_limit: Option<usize>,
+    /// Model kitty before 0.39: an upper-case delete frees every image without a
+    /// placement, not only the ones it names. Like 0.32, it also ignores `d=r`/`d=R`.
+    pub frees_unplaced: bool,
     cursor: (u32, u32),
     sgr_bg: Option<[u8; 3]>,
     cells: Vec<Option<[u8; 3]>>,
     images: HashMap<u32, SimImage>,
+    /// Images with a virtual placement (`U=1`): never drawn, but it keeps them in use.
+    anchored: HashSet<u32>,
     image_bytes: u64,
     placements: BTreeMap<u64, SimPlacement>,
     by_cell: Vec<Vec<u64>>,
@@ -162,10 +167,12 @@ impl SimTerm {
             default_bg: [0, 0, 0],
             flavor: Flavor::Kitty,
             zlib_limit: None,
+            frees_unplaced: false,
             cursor: (0, 0),
             sgr_bg: None,
             cells: vec![None; (cols * rows) as usize],
             images: HashMap::new(),
+            anchored: HashSet::new(),
             image_bytes: 0,
             placements: BTreeMap::new(),
             by_cell: vec![Vec::new(); (cols * rows) as usize],
@@ -407,6 +414,7 @@ impl SimTerm {
         }
         self.alt_screen = on;
         self.images.clear();
+        self.anchored.clear();
         self.image_bytes = 0;
         self.placements.clear();
         self.by_cell.iter_mut().for_each(Vec::clear);
@@ -469,6 +477,13 @@ impl SimTerm {
                 let id: u32 = num(&keys, b'i')?;
                 if !self.images.contains_key(&id) {
                     return Err(format!("placement of unknown image {id}"));
+                }
+                if keys.get(&b'U').map(String::as_str) == Some("1") {
+                    if self.flavor == Flavor::WezTerm {
+                        return Err("WezTerm has no virtual placements".into());
+                    }
+                    self.anchored.insert(id);
+                    return Ok(());
                 }
                 self.place(id, &keys)
             }
@@ -550,7 +565,12 @@ impl SimTerm {
         Ok(())
     }
 
+    fn in_use(&self, id: u32) -> bool {
+        self.anchored.contains(&id) || self.placements.values().any(|p| p.image == id)
+    }
+
     fn free_image(&mut self, id: u32) {
+        self.anchored.remove(&id);
         if let Some(img) = self.images.remove(&id) {
             self.image_bytes -= img.w as u64 * img.h as u64 * 4;
         }
@@ -686,6 +706,9 @@ impl SimTerm {
         if self.flavor == Flavor::WezTerm && !matches!(d, "a" | "A" | "i" | "I") {
             return Err(format!("WezTerm ignores d={d} deletes"));
         }
+        if self.frees_unplaced && matches!(d, "r" | "R") {
+            return Ok(());
+        }
         let free = d.chars().next().is_some_and(|c| c.is_ascii_uppercase());
         let id: u32 = num(keys, b'i')?;
         let pid: u32 = num(keys, b'p')?;
@@ -724,8 +747,9 @@ impl SimTerm {
             other => return Err(format!("unsupported delete d={other}")),
         };
         if free {
-            for img in touched {
-                if !self.placements.values().any(|p| p.image == img) {
+            let candidates = if self.frees_unplaced { self.images.keys().copied().collect() } else { touched };
+            for img in candidates {
+                if !self.in_use(img) {
                     self.free_image(img);
                 }
             }

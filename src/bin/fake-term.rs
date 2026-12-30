@@ -26,8 +26,8 @@ Usage: fake-term [OPTIONS] -- TERMWAY [ARGS...]
   --cols N --rows N --cell WxH     terminal geometry (default 282x60, 9x21)
   --ioctl-pixels                   report pixel size in TIOCGWINSZ (default: 0, as under podman exec)
   --no-cell-reply --no-window-reply --no-da1 --no-graphics --no-version-reply --bad-cell-reply
-  --emulate kitty|wezterm          image model and XTVERSION answer (default kitty: answers
-                                   like Ghostty)
+  --emulate kitty|kitty-old|wezterm  image model and XTVERSION answer (default kitty: answers
+                                   like Ghostty; kitty-old: kitty 0.32.2)
   --duration S                     total run time before quitting (default 10)
   --warmup S                       seconds excluded from the measurement (default 2)
   --send-at S:TEXT                 type TEXT at time S (escapes: \\r \\n \\e \\t \\xNN)
@@ -57,6 +57,7 @@ struct Opts {
     reply_graphics: bool,
     bad_cell: bool,
     flavor: Flavor,
+    old_kitty: bool,
     duration: f64,
     warmup: f64,
     sends: Vec<(f64, Vec<u8>)>,
@@ -120,6 +121,7 @@ fn parse_args() -> Result<Opts, String> {
         reply_graphics: true,
         bad_cell: false,
         flavor: Flavor::Kitty,
+        old_kitty: false,
         duration: 10.0,
         warmup: 2.0,
         sends: Vec::new(),
@@ -155,10 +157,11 @@ fn parse_args() -> Result<Opts, String> {
             "--no-graphics" => o.reply_graphics = false,
             "--bad-cell-reply" => o.bad_cell = true,
             "--emulate" => {
-                o.flavor = match v()?.as_str() {
-                    "kitty" => Flavor::Kitty,
-                    "wezterm" => Flavor::WezTerm,
-                    _ => return Err("bad --emulate (kitty or wezterm)".into()),
+                (o.flavor, o.old_kitty) = match v()?.as_str() {
+                    "kitty" => (Flavor::Kitty, false),
+                    "kitty-old" => (Flavor::Kitty, true),
+                    "wezterm" => (Flavor::WezTerm, false),
+                    _ => return Err("bad --emulate (kitty, kitty-old or wezterm)".into()),
                 }
             }
             "--duration" => o.duration = v()?.parse().map_err(|_| "bad --duration")?,
@@ -389,8 +392,9 @@ fn main() {
     let new_sim = |cols: u16, rows: u16| {
         let mut s = SimTerm::new(cols as u32, rows as u32, o.cell.0 as u32, o.cell.1 as u32);
         s.flavor = o.flavor;
+        s.frees_unplaced = o.old_kitty;
         // Answering as Ghostty 1.3 also means modelling its zlib inflater's limit.
-        if o.flavor == Flavor::Kitty && o.reply_version {
+        if o.flavor == Flavor::Kitty && !o.old_kitty && o.reply_version {
             s.zlib_limit = Some(termway::render::PNG_MIN_BYTES);
         }
         s
@@ -543,6 +547,7 @@ fn main() {
                 Query::Graphics { id } if o.reply_graphics => format!("\x1b_Gi={id};OK\x1b\\").into_bytes(),
                 Query::Version if o.reply_version => match o.flavor {
                     Flavor::WezTerm => b"\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\".to_vec(),
+                    Flavor::Kitty if o.old_kitty => b"\x1bP>|kitty(0.32.2)\x1b\\".to_vec(),
                     Flavor::Kitty => b"\x1bP>|ghostty 1.3.1 (fake-term)\x1b\\".to_vec(),
                 },
                 _ => Vec::new(),

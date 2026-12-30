@@ -59,6 +59,10 @@ XTVERSION で WezTerm と分かれば、自動で WezTerm 用の出力に切り�
 
 専用の出力が必要なのは、WezTerm の Kitty graphics が削除の一部を実装しておらず、同じ画像の配置の扱いも仕様と異なるためです。また、配置 ID つきの画像があるセルに別の画像を置くと、その画像がセルの中で複製され、繰り返すと指数的に増えて WezTerm が応答しなくなり落ちます。WezTerm 用の出力は、そのような置き方をしません（[DESIGN.md](DESIGN.md#wezterm-互換モード--graphics-compat)）。
 
+### kitty
+
+XTVERSION で 0.38 以前の kitty と分かれば、キャッシュしたタイルに画面に出ない配置を付けます。ログに `kitty before 0.39` の行が出ます。これらの kitty では、画像を 1 つ消すと、画面に出ていないほかの画像まで消えるためです。付けないと、画面の一部に古い色が残ります（[DESIGN.md](DESIGN.md#kitty-038-以前-配置のない画像が消える)）。0.39 以降の kitty では不要です。
+
 ### Ghostty
 
 XTVERSION で Ghostty と分かれば、32 KiB を超える画像（半解像度の画像やスクロールの帯）は PNG で送ります。ログに `images over 32 KiB sent as PNG` の行が出ます。判別できないときは `--large-images png` を指定してください。

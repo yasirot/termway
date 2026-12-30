@@ -86,6 +86,15 @@ pub fn needs_png(terminal_name: Option<&str>) -> bool {
     terminal_name.is_some_and(|n| n.to_ascii_lowercase().starts_with("ghostty"))
 }
 
+/// Whether the terminal is a kitty before 0.39, from the XTVERSION answer. There, any
+/// `d=I` frees every image without a placement, not only the one it names, so the tiles
+/// cached off screen are lost (and `q=2` hides the errors when they are placed again).
+pub fn frees_unplaced_images(terminal_name: Option<&str>) -> bool {
+    let version = terminal_name.and_then(|n| n.strip_prefix("kitty(")).and_then(|v| v.strip_suffix(')'));
+    let mut parts = version.unwrap_or_default().split('.').map(str::parse::<u32>);
+    matches!((parts.next(), parts.next()), (Some(Ok(0)), Some(Ok(minor))) if minor < 39)
+}
+
 #[derive(Clone, Debug)]
 pub struct RenderConfig {
     pub phase: Phase,
@@ -110,6 +119,9 @@ pub struct RenderConfig {
     /// Send images over [`PNG_MIN_BYTES`] as PNG rather than zlib-compressed RGB, for
     /// Ghostty 1.3 whose zlib inflater can crash on them (see [`crate::png`]).
     pub large_png: bool,
+    /// Keep cached tiles in use with a virtual placement, for terminals that
+    /// [free unplaced images](frees_unplaced_images).
+    pub anchor_tiles: bool,
 }
 
 impl Default for RenderConfig {
@@ -127,6 +139,7 @@ impl Default for RenderConfig {
             threads: 1,
             scroll_copy: true,
             large_png: false,
+            anchor_tiles: false,
         }
     }
 }
@@ -368,6 +381,12 @@ impl Renderer {
 
     /// Deletes every image this renderer may have created (on reset and exit).
     pub fn delete_all_images(&self, vt: &mut Vt) {
+        if self.cfg.anchor_tiles {
+            // d=A skips virtual placements, and kitty before 0.33 has no d=R.
+            for id in self.cache.values() {
+                kitty::delete(&mut vt.buf, Delete::Image { id });
+            }
+        }
         kitty::delete(&mut vt.buf, Delete::AllVisible { free: true });
         let last = self.next_id.saturating_sub(1);
         // WezTerm's d=A already frees every image and it ignores range deletes.
@@ -858,6 +877,9 @@ impl Renderer {
             None => {
                 let id = self.alloc_id();
                 self.send_image(Outgoing { id, w: px.w, h: px.h, half: false, tile: true }, &place, vt, st);
+                if self.cfg.anchor_tiles {
+                    kitty::anchor(&mut vt.buf, id);
+                }
                 self.cache.insert(key, id, px.area() * 4);
                 st.tiles_sent += 1;
                 id
@@ -1503,6 +1525,54 @@ mod tests {
         assert_eq!(r.config().cache_bytes, min);
         assert!(r.take_note().is_some());
         assert!(r.take_note().is_none());
+    }
+
+    #[test]
+    fn old_kitty_is_recognised_by_version() {
+        for (name, old) in [
+            ("kitty(0.26.5)", true),
+            ("kitty(0.38.1)", true),
+            ("kitty(0.39.0)", false),
+            ("kitty(0.46.2)", false),
+            ("kitty(1.2.0)", false),
+            ("kitty", false),
+            ("kitty(dev)", false),
+            ("ghostty 0.1.0", false),
+        ] {
+            assert_eq!(frees_unplaced_images(Some(name)), old, "{name}");
+        }
+        assert!(!frees_unplaced_images(None));
+    }
+
+    /// kitty before 0.39 frees every unplaced image on `d=I`, so an evicted or replaced
+    /// image must not take the cached tiles with it.
+    #[test]
+    fn cached_tiles_survive_deletes_on_old_kitty() {
+        let run = |anchor_tiles| {
+            let mut h =
+                Harness::new(RenderConfig { anchor_tiles, cache_bytes: 1 << 20, ..cfg(Phase::Progressive) }, (1, 1));
+            h.sim.frees_unplaced = true;
+            let mut rng = Rng(21);
+            let text = TextScreen::new(&mut rng).draw();
+            let mut other = FrameBuf::new(GEOM.px_width(), GEOM.px_height());
+            noise_rect(&mut other, &mut rng, full());
+            // Text tiles go off screen, half-res images are freed, then the text returns.
+            for (fb, what) in [(&text, "text"), (&other, "noise"), (&text, "text again")] {
+                h.step(fb, &[full()]);
+                h.settle(fb);
+                h.assert_shows(fb, what);
+            }
+            assert!(h.total.cache_hits > 0);
+            h
+        };
+        let err = std::panic::catch_unwind(|| run(false)).err().expect("the model must notice lost tiles");
+        let msg = err.downcast_ref::<String>().map_or("", String::as_str);
+        assert!(msg.contains("placement of unknown image"), "{msg}");
+
+        let mut h = run(true);
+        h.renderer.delete_all_images(&mut h.vt);
+        h.vt.raw(b"\x1b[?1049l");
+        h.flush();
     }
 
     #[test]

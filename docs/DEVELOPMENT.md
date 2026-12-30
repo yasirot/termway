@@ -12,7 +12,7 @@ scripts/e2e.sh      # 実際の sway と foot を使う検証（i3・xterm・Xwa
 `scripts/e2e.sh` は、次の項目を検証します。
 
 - 全 Phase、リサイズ、HiDPI、終了経路
-- WezTerm モデル
+- WezTerm モデル、0.38 以前の kitty のモデル
 - ページスクロール、ポインタを重ねたままのスクロール
 - 入れ子の sway、`--sway-config` のデスクトップ、`--x11` の i3
 
@@ -47,6 +47,7 @@ OUT=target/bench/hidpi_off COLS=190 ROWS=45 CELL=20x42 PHASES=4 SCENARIOS="scrol
   - `--decode` で端末モデルを動かし、プロトコル違反を検出する。画面のスナップショットも保存できる
   - 既定では XTVERSION に Ghostty 1.3.1 として応答し、`--decode` では、32 KiB を超える zlib 画像を Ghostty 1.3 が落ちる入力としてエラーにする
   - `--emulate wezterm` で、WezTerm の画像の扱いを再現し、XTVERSION に WezTerm として応答する
+  - `--emulate kitty-old` で、0.38 以前の kitty の画像の消し方を再現し、XTVERSION に kitty 0.32.2 として応答する
 - `scripts/analyze_stream.py` は、`fake-term --dump-output` で保存した出力を、コマンドの種類ごとに分類します。
 - `examples/zbench.rs` は、実フレームを使った zlib の圧縮レベルとバックエンドの比較です。
 
