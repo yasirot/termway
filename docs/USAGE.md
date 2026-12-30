@@ -106,7 +106,7 @@ exec foot
 
 ## X11 のウィンドウマネージャーを使う（`--x11`、i3 など）
 
-`--x11` を付けると、コマンド（既定は `i3`）を X11 のセッションとして動かします。termway が起動する sway の中で、X の画面全体を 1 つのウィンドウとして表示する Xwayland（rootful）を起動し、その上でコマンドを実行します。
+`--x11` を付けると、コマンド（既定は `i3`）を X11 のセッションとして動かします。termway が起動する sway の中で、X の画面全体を 1 つのウィンドウとして表示する Xwayland（rootful）を起動し、その上でコマンドを実行します。Xwayland は 24.1 以降が必要です（`-hidpi` を使うため）。Ubuntu 24.04 の Xwayland は 23.2 なので、`Unrecognized option: -hidpi` と出て起動に失敗します。
 
 ```sh
 sudo apt install xwayland i3 xterm      # Debian / Ubuntu の例。i3 の中の端末には X11 のもの（xterm など）が必要

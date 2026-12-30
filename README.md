@@ -4,23 +4,15 @@ SSH 先の Linux で動く Wayland GUI アプリを、手元の端末の中に�
 
 私が必要に迫られて、Claude CodeとのVibeコーディングによって生み出されました。
 
-```
- Ghostty ──ssh──> Linux (SSH server) ─┬─ termway ── stdout: Kitty graphics ──> Ghostty
-                                       │     ▲ stdin: キー / SGR マウス
-                                       │     │ wlr-screencopy (damage)   仮想キーボード / ポインタ
-                                       └─ sway (headless, pixman) ── foot などの Wayland アプリ
-```
+![kitty の中で動く sway のデスクトップ。左に vim、右上に GTK アプリ、右下にシェル](docs/images/screenshot-sway.png)
 
-## 特徴
+kitty の 1 つのタブの中で、sway のデスクトップを動かしています。最下行は termway の統計表示（`--status-line`）です。
 
-ヘッドレスの sway でアプリを動かし、その画面を次の方法で少ない転送量に抑えて送ります。
+## 仕組み
 
-- **変化した部分だけを取り出す**: 画面が静止している間は何も送りません。
-- **送信済みのタイルを使い回す**: 画面をセル単位のタイルに分け、同じ内容は再送せずに配置命令だけを出します。
-- **動いている間は半解像度で送る**: 動きが止まると、等倍で描き直します。
-- **スクロールは送信済みの画像をずらす**: 新しく見えた帯だけを送ります。
+![termway の仕組み。サーバーの sway が描いた画面から変化した部分だけを取り出し、SSH 越しに端末へ画像として送る](docs/images/how-it-works.svg)
 
-sway や i3 のデスクトップを、まるごと端末の中で使うこともできます。
+sway をヘッドレス（画面なし）で起動し、wlr-screencopy で画面の変化した部分を取り込みます。それを Kitty graphics の画像にして、標準出力から端末に送ります。キーとマウスは標準入力で受け取り、仮想キーボードと仮想ポインタで sway に渡します。設計の詳細は [docs/DESIGN.md](docs/DESIGN.md) にあります。
 
 ## 転送量
 
@@ -45,11 +37,11 @@ sway や i3 のデスクトップを、まるごと端末の中で使うこと�
 - sway（1.9 と 1.11 で確認。`zwlr_screencopy_manager_v1` v2 以上と `zwlr_output_manager_v1` が必要）
 - 表示したい Wayland アプリ（例: foot）
 - ビルド用に、Rust 1.82 以降と C のリンカー（gcc など）
-- `--x11` を使う場合は、Xwayland（24.1 で確認）と X11 のウィンドウマネージャー（例: i3）
+- `--x11` を使う場合は、Xwayland 24.1 以降と X11 のウィンドウマネージャー（例: i3）。Ubuntu 24.04 の Xwayland は 23.2 なので使えません
 
 **クライアント**
 
-- Kitty Graphics Protocol に対応した端末（Ghostty を想定。WezTerm 用の出力もあります。Sixel は不要）
+- Kitty Graphics Protocol に対応した端末（Ghostty を想定。kitty 0.32.2 で表示を確認。WezTerm 用の出力もあります。Sixel は不要）
 
 ## セットアップ
 
