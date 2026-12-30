@@ -136,7 +136,7 @@ distrobox enter termway
 # ここから先は、コンテナの中で README のセットアップの手順を実行する
 ```
 
-- **コンテナの中でビルドしてください。** ホストの Rust でビルドしたバイナリは、ホストの glibc にリンクされるため、コンテナの中では動かないことがあります。
+- **ソースからビルドするときは、コンテナの中でビルドしてください。** ホストの Rust でビルドしたバイナリは、ホストの glibc にリンクされるため、コンテナの中では動かないことがあります。
 - SSH からは、`distrobox enter` でコンテナに入って実行します: `ssh -t server 'distrobox enter termway -- /path/to/termway/target/release/termway'`
 - SSH が切れても、termway と sway とアプリは止まらずに残ります。distrobox を経由すると、SIGHUP も EOF も届かないためです（[attach_detach.md](attach_detach.md)）。
 - **sway のデスクトップで X のアプリを 1 つずつ動かす（rootless の Xwayland、設定の `xwayland enable`）ことはできません。** コンテナ（rootless の podman）の中から見ると、ホストの `/tmp/.X11-unix` の持ち主が `nobody` になり、wlroots がその場所での Xwayland の起動を断るためです（`/tmp/.X11-unix not owned by root or us`）。X のアプリは `--x11` で使ってください。
